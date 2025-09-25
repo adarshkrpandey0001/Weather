@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Feature-rich Weather App</title>
+
+  <!-- Tailwind (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    /* minor custom styles */
+    .temperature-display { font-size: 3rem; line-height: 1; }
+    .weather-card { transition: transform .2s ease, box-shadow .2s ease; }
+    .weather-card:hover { transform: translateY(-6px); box-shadow: 0 20px 40px rgba(2,6,23,0.12); }
+    .bg-weather-clear { background-image: linear-gradient(135deg,#7dd3fc,#60a5fa); }
+    .bg-weather-clouds { background-image: linear-gradient(135deg,#c7d2fe,#94a3ff); }
+    .bg-weather-rain { background-image: linear-gradient(135deg,#93c5fd,#64748b); }
+    .bg-weather-storm { background-image: linear-gradient(135deg,#a78bfa,#374151); }
+    .bg-weather-snow { background-image: linear-gradient(135deg,#e6f0ff,#c7e1ff); }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 transition-colors duration-300">
+
+  <div class="max-w-6xl mx-auto p-6">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between mb-6">
+      <div>
+        <h1 id="appTitle" class="text-3xl md:text-4xl font-bold text-indigo-800 dark:text-indigo-200">🌦️ Weather Dashboard</h1>
+        <p class="text-sm text-indigo-600 dark:text-indigo-300">Search, compare, save favorites & view charts, AQI, alerts.</p>
+      </div>
+
+      <div class="flex items-center space-x-3">
+        <button id="darkToggle" title="Toggle dark mode" class="p-2 rounded-full bg-white shadow">
+          <i id="darkIcon" class="fas fa-moon text-indigo-600"></i>
+        </button>
+        <button id="shareBtn" title="Share" class="p-2 rounded-full bg-green-600 text-white hover:bg-green-700">
+          <i class="fas fa-share-alt"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Controls: search, use my location, unit toggle, favorites -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+      <div class="md:col-span-2">
+        <div class="flex gap-2">
+          <input id="primarySearch" type="text" placeholder="Search city (primary)" class="flex-1 p-3 rounded-lg border shadow-sm dark:bg-gray-800 dark:text-white" />
+          <input id="secondarySearch" type="text" placeholder="Search city (compare)" class="flex-1 p-3 rounded-lg border shadow-sm dark:bg-gray-800 dark:text-white" />
+          <button id="searchBtn" class="px-4 bg-indigo-600 text-white rounded-lg">Search</button>
+          <button id="useLocationBtn" class="px-3 bg-emerald-600 text-white rounded-lg" title="Use my location">📍</button>
+        </div>
+
+        <div class="flex items-center gap-3 mt-3">
+          <button id="unitToggle" class="px-3 py-1 bg-indigo-100 rounded">°C</button>
+          <button id="saveFavBtn" class="px-3 py-1 bg-red-100 rounded"><i class="fas fa-heart"></i> Save</button>
+          <label class="flex items-center gap-2 text-sm ml-2">
+            Favorites:
+            <select id="favoritesSelect" class="ml-2 p-1 rounded border bg-white dark:bg-gray-800 dark:text-white"></select>
+          </label>
+
+          <label class="ml-auto text-sm flex items-center gap-2">
+            Compare mode:
+            <input id="compareToggle" type="checkbox" class="h-4 w-4"/>
+          </label>
+        </div>
+      </div>
+
+      <!-- Cached / status -->
+      <div class="p-4 bg-white rounded-lg shadow-sm dark:bg-gray-800">
+        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">Status</p>
+        <p id="statusText" class="text-sm text-indigo-600 dark:text-indigo-300">Ready</p>
+        <p class="text-xs text-gray-500 mt-2">Tip: Replace <code>YOUR_OPENWEATHER_API_KEY</code> in code with your key.</p>
+      </div>
+    </div>
+
+    <!-- Main area: comparison cards -->
+    <div id="cardsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6"></div>
+
+    <!-- Comparison details and highlights -->
+    <div id="comparisonSummary" class="hidden mb-6 p-4 bg-white dark:bg-gray-800 rounded-lg shadow-sm">
+      <h3 class="font-semibold mb-2">Comparison Summary</h3>
+      <div id="comparisonDetails" class="text-sm text-gray-700 dark:text-gray-300"></div>
+    </div>
+
+    <!-- Charts & Forecasts -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm">
+        <h4 class="font-semibold mb-3">📈 Charts (Temperature / Humidity / Wind)</h4>
+        <canvas id="mainChart" style="max-height:320px"></canvas>
+      </div>
+
+      <div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm">
+        <h4 class="font-semibold mb-3">🌫️ Air Quality & Alerts</h4>
+        <p id="aqiText" class="mb-3 text-sm"></p>
+        <div id="alertsBox" class="text-sm text-red-600"></div>
+      </div>
+    </div>
+
+    <!-- Forecast list -->
+    <div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm mb-6">
+      <h4 class="font-semibold mb-3">📅 5-Day Forecast (Primary)</h4>
+      <div id="forecastList" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3"></div>
+    </div>
+
+    <!-- Footer: offline cache / credits -->
+   <div class="text-xs text-gray-500 dark:text-gray-400 flex flex-col md:flex-row justify-between">
+  <span>Built with OpenWeather APIs • Chart.js • TailwindCSS</span>
+  <span>Created By ADARSH-PRIYANSHU-PRADUMN-NAVEEN-ANKUL</span>
+</div>
+</div>
+
+<script>
+/* ------------------------
+   Configuration - replace key
+   ------------------------ */
+const API_KEY = "373fd8beccbcb78829c4460249361117"; // <<--- REPLACE with your OpenWeather API key
+const BASE = "https://api.openweathermap.org/data/2.5";
+let units = "metric"; // or 'imperial' when toggled
+let unitSymbol = "°C";
+
+/* ------------------------
+   DOM Elements
+   ------------------------ */
+const primaryInput = document.getElementById("primarySearch");
+const secondaryInput = document.getElementById("secondarySearch");
+const searchBtn = document.getElementById("searchBtn");
+const useLocationBtn = document.getElementById("useLocationBtn");
+const cardsContainer = document.getElementById("cardsContainer");
+const compareToggle = document.getElementById("compareToggle");
+const statusText = document.getElementById("statusText");
+const unitToggle = document.getElementById("unitToggle");
+const saveFavBtn = document.getElementById("saveFavBtn");
+const favoritesSelect = document.getElementById("favoritesSelect");
+const mainChartCtx = document.getElementById("mainChart").getContext("2d");
+const forecastList = document.getElementById("forecastList");
+const aqiText = document.getElementById("aqiText");
+const alertsBox = document.getElementById("alertsBox");
+const comparisonSummary = document.getElementById("comparisonSummary");
+const comparisonDetails = document.getElementById("comparisonDetails");
+const shareBtn = document.getElementById("shareBtn");
+const darkToggle = document.getElementById("darkToggle");
+const darkIcon = document.getElementById("darkIcon");
+
+/* ------------------------
+   App State
+   ------------------------ */
+let lastPrimary = null;   // stores last primary city object {city, data, forecast, aqi, onecall}
+let lastSecondary = null; // stores last secondary city
+let chartInstance = null;
+
+/* ------------------------
+   Utilities
+   ------------------------ */
+function setStatus(msg, color = "text-indigo-600") {
+  statusText.textContent = msg;
+  statusText.className = color;
+}
+
+// format time considering locale
+function fmtTime(unix, timezoneOffset=0) {
+  const d = new Date((unix + timezoneOffset) * 1000);
+  return d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+}
+function fmtDate(unix, timezoneOffset=0) {
+  const d = new Date((unix + timezoneOffset) * 1000);
+  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
+
+// apply dynamic page background based on weather id group
+function applyBackground(weatherId) {
+  const body = document.body;
+  body.classList.remove("bg-weather-clear","bg-weather-clouds","bg-weather-rain","bg-weather-storm","bg-weather-snow");
+  if (weatherId === 800) body.classList.add("bg-weather-clear");
+  else if (weatherId > 800 || (weatherId >= 801 && weatherId <= 804)) body.classList.add("bg-weather-clouds");
+  else if (weatherId >= 500 && weatherId < 600) body.classList.add("bg-weather-rain");
+  else if (weatherId >= 200 && weatherId < 300) body.classList.add("bg-weather-storm");
+  else if (weatherId >= 600 && weatherId < 700) body.classList.add("bg-weather-snow");
+}
+
+/* ------------------------
+   Favorites & Cache Helpers
+   ------------------------ */
+function loadFavorites() {
+  const favs = JSON.parse(localStorage.getItem("weather_favorites") || "[]");
+  favoritesSelect.innerHTML = "<option value=''>-- choose --</option>";
+  favs.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c;
+    opt.textContent = c;
+    favoritesSelect.appendChild(opt);
+  });
+}
+
+function addFavorite(cityName) {
+  let favs = JSON.parse(localStorage.getItem("weather_favorites") || "[]");
+  if (!favs.includes(cityName)) {
+    favs.push(cityName);
+    localStorage.setItem("weather_favorites", JSON.stringify(favs));
+    loadFavorites();
+    setStatus("Saved to favorites ✓", "text-green-600");
+  }
+}
+
+function removeFavorite(cityName) {
+  let favs = JSON.parse(localStorage.getItem("weather_favorites") || "[]");
+  favs = favs.filter(c => c !== cityName);
+  localStorage.setItem("weather_favorites", JSON.stringify(favs));
+  loadFavorites();
+}
+
+/* ------------------------
+   API fetch helpers
+   ------------------------ */
+async function fetchCurrentByCity(city) {
+  const url = `${BASE}/weather?q=${encodeURIComponent(city)}&appid=${API_KEY}&units=${units}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`City "${city}" not found`);
+  return res.json();
+}
+
+async function fetchCurrentByCoords(lat, lon) {
+  const url = `${BASE}/weather?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=${units}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Failed to fetch weather by coords");
+  return res.json();
+}
+
+async function fetchForecast(city) {
+  const url = `${BASE}/forecast?q=${encodeURIComponent(city)}&appid=${API_KEY}&units=${units}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Failed to fetch forecast");
+  return res.json();
+}
+
+async function fetchAQI(lat, lon) {
+  const url = `${BASE}/air_pollution?lat=${lat}&lon=${lon}&appid=${API_KEY}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Failed to fetch AQI");
+  return res.json();
+}
+
+// One Call for alerts (and extra daily/hourly if needed)
+// Note: One Call allows coords only
+async function fetchOneCall(lat, lon) {
+  const url = `${BASE.replace('/data/2.5','/data/2.5')}/onecall?lat=${lat}&lon=${lon}&units=${units}&appid=${API_KEY}`;
+  // using old path style for OneCall v2 - if you use OneCall v3 endpoints adjust accordingly
+  const res = await fetch(url);
+  if (!res.ok) {
+    // keep graceful fallback (not critical)
+    return null;
+  }
+  return res.json();
+}
+
+/* ------------------------
+   Renderers
+   ------------------------ */
+function createWeatherCard(payload, role="primary") {
+  // payload: { current, forecast, aqi, onecall (optional) }
+  const { current, forecast, aqi, onecall } = payload;
+  const tzOffset = current.timezone; // seconds offset
+  const cityName = `${current.name}, ${current.sys.country}`;
+  const temp = Math.round(current.main.temp);
+  const description = current.weather[0].description;
+  const icon = `https://openweathermap.org/img/wn/${current.weather[0].icon}@2x.png`;
+  const wind = current.wind.speed;
+  const humidity = current.main.humidity;
+  const feels = Math.round(current.main.feels_like);
+  const visibilityKm = (current.visibility / 1000).toFixed(1);
+  const sunrise = fmtTime(current.sys.sunrise, 0);
+  const sunset = fmtTime(current.sys.sunset, 0);
+
+  // card element
+  const card = document.createElement("div");
+  card.className = "weather-card bg-white dark:bg-gray-800 rounded-xl shadow p-4";
+
+  card.innerHTML = `
+    <div class="flex items-start justify-between">
+      <div>
+        <h3 class="text-lg font-bold">${cityName}</h3>
+        <p class="text-sm text-gray-500 dark:text-gray-300">${description}</p>
+        <p class="text-xs text-gray-400 mt-1">Updated: ${new Date(current.dt*1000).toLocaleString()}</p>
+      </div>
+      <div class="text-right">
+        <div class="temperature-display font-bold text-indigo-700 dark:text-indigo-200">${temp}<span class="text-xl">${unitSymbol}</span></div>
+        <img src="${icon}" alt="${description}" class="w-20 h-20 mx-auto"/>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2 mt-3 text-sm text-gray-700 dark:text-gray-300">
+      <div>🌬️ Wind: <strong id="wind-${role}">${wind} ${units==='metric'?'m/s':'mph'}</strong></div>
+      <div>💧 Humidity: <strong id="hum-${role}">${humidity}%</strong></div>
+      <div>🌡️ Feels like: <strong id="feels-${role}">${feels}${unitSymbol}</strong></div>
+      <div>👀 Visibility: <strong id="vis-${role}">${visibilityKm} km</strong></div>
+      <div>🌅 Sunrise: <strong id="sun-${role}">${sunrise}</strong></div>
+      <div>🌇 Sunset: <strong id="set-${role}">${sunset}</strong></div>
+    </div>
+
+    <div class="mt-3 flex items-center justify-between text-xs">
+      <div id="aqi-${role}" class="text-sm"></div>
+      <div>
+        <button class="px-2 py-1 text-xs bg-indigo-600 text-white rounded" data-action="refresh" data-city="${current.name}">Refresh</button>
+      </div>
+    </div>
+  `;
+
+  // highlight differences (if both exist)
+  if (role === "primary") card.dataset.city = current.name;
+  if (role === "secondary") card.dataset.city = current.name;
+
+  // apply background by main weather id
+  applyBackground(current.weather[0].id);
+
+  return card;
+}
+
+function showComparisonSummary(primary, secondary) {
+  if (!primary || !secondary) {
+    comparisonSummary.classList.add("hidden");
+    return;
+  }
+  comparisonSummary.classList.remove("hidden");
+  const p = primary.current.main;
+  const s = secondary.current.main;
+  const diffs = [];
+  if (p.temp > s.temp) diffs.push(`${primary.current.name} hotter by ${Math.round(p.temp - s.temp)}${unitSymbol}`);
+  else if (p.temp < s.temp) diffs.push(`${secondary.current.name} hotter by ${Math.round(s.temp - p.temp)}${unitSymbol}`);
+  if (p.humidity > s.humidity) diffs.push(`${primary.current.name} more humid by ${p.humidity - s.humidity}%`);
+  else if (p.humidity < s.humidity) diffs.push(`${secondary.current.name} more humid by ${s.humidity - p.humidity}%`);
+  if (p.pressure !== s.pressure) diffs.push(`Pressure difference: ${Math.abs(p.pressure - s.pressure)} hPa`);
+  comparisonDetails.innerHTML = diffs.map(d => `<div>• ${d}</div>`).join("");
+}
+
+/* ------------------------
+   Charting: show combined primary forecast
+   ------------------------ */
+function renderChartFromForecast(forecastData) {
+  // forecastData: openweathermap /forecast list (3-hourly for 5 days)
+  // we'll prepare hourly / 16 points and show temp, humidity, wind
+  if (!forecastData || !forecastData.list) return;
+  const list = forecastData.list.slice(0, 16);
+  const labels = list.map(it => new Date(it.dt*1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  const temps = list.map(it => it.main.temp);
+  const hums = list.map(it => it.main.humidity);
+  const winds = list.map(it => it.wind.speed);
+
+  if (chartInstance) chartInstance.destroy();
+  chartInstance = new Chart(mainChartCtx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: `Temperature (${unitSymbol})`, data: temps, borderColor: '#ef4444', yAxisID: 'y1', tension:0.3 },
+        { label: 'Humidity (%)', data: hums, borderColor: '#06b6d4', yAxisID: 'y2', tension:0.3 },
+        { label: `Wind (${units==='metric'?'m/s':'mph'})`, data: winds, borderColor: '#f59e0b', yAxisID: 'y3', tension:0.3 }
+      ]
+    },
+    options: {
+      interaction: { mode: 'index', intersect: false },
+      stacked: false,
+      plugins: { legend: { position: 'top' } },
+      scales: {
+        y1: { type: 'linear', position: 'left', title: { display: true, text: 'Temp' } },
+        y2: { type: 'linear', position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Humidity' } },
+        y3: { type: 'linear', position: 'right', grid: { drawOnChartArea: false }, offset: true, title: { display: true, text: 'Wind' } }
+      }
+    }
+  });
+}
+
+/* ------------------------
+   Forecast UI (5 day) from forecast list (choose midday)
+   ------------------------ */
+function renderForecastList(forecastData) {
+  forecastList.innerHTML = '';
+  if (!forecastData || !forecastData.list) return;
+  // pick one entry per day close to 12:00
+  const daily = {};
+  forecastData.list.forEach(item => {
+    const d = new Date(item.dt * 1000);
+    const key = d.toLocaleDateString();
+    // pick the one with hour nearest to 12
+    if (!daily[key] || Math.abs(d.getHours() - 12) < Math.abs(new Date(daily[key].dt*1000).getHours() - 12)) {
+      daily[key] = item;
+    }
+  });
+  const days = Object.values(daily).slice(0,5);
+  days.forEach(day => {
+    const dateStr = new Date(day.dt*1000).toLocaleDateString([], { weekday: 'short' });
+    const icon = `https://openweathermap.org/img/wn/${day.weather[0].icon}.png`;
+    const temp = Math.round(day.main.temp);
+    const hum = day.main.humidity;
+    const card = document.createElement("div");
+    card.className = "p-3 text-center bg-indigo-50 rounded-lg";
+    card.innerHTML = `
+      <div class="text-sm text-gray-600">${dateStr}</div>
+      <img src="${icon}" class="mx-auto" alt=""/>
+      <div class="font-semibold">${temp}${unitSymbol}</div>
+      <div class="text-xs text-gray-600">💧 ${hum}%</div>
+    `;
+    forecastList.appendChild(card);
+  });
+}
+
+/* ------------------------
+   Main orchestration: fetch & display for one city
+   ------------------------ */
+async function loadCityByName(cityName, role="primary") {
+  try {
+    setStatus(`Loading ${cityName}...`);
+    // current
+    const current = await fetchCurrentByCity(cityName);
+    // forecast (for charts / 5-day)
+    const forecast = await fetchForecast(cityName);
+    const { coord } = current;
+    // AQI
+    let aqi = null;
+    try { aqi = await fetchAQI(coord.lat, coord.lon); } catch(e) { aqi = null; }
+    // onecall for alerts (may fail for some keys)
+    let onecall = null;
+    try { onecall = await fetchOneCall(coord.lat, coord.lon); } catch(e) { onecall = null; }
+
+    // cache to localStorage for offline
+    const cacheKey = `weather_cache_${current.name.toLowerCase()}`;
+    const cacheObj = { current, forecast, aqi, onecall, ts: Date.now() };
+    localStorage.setItem(cacheKey, JSON.stringify(cacheObj));
+
+    // build payload for render
+    const payload = { current, forecast, aqi, onecall };
+
+    // update UI
+    renderResults(payload, role);
+    setStatus("Loaded ✓", "text-green-600");
+    return payload;
+  } catch (err) {
+    setStatus("Error: " + err.message, "text-red-600");
+    // try offline cache
+    const cached = getCachedCity(cityName);
+    if (cached) {
+      setStatus("Showing cached data (offline)", "text-yellow-600");
+      renderResults(cached, role);
+      return cached;
+    }
+    throw err;
+  }
+}
+
+function getCachedCity(cityName) {
+  const key = `weather_cache_${cityName.toLowerCase()}`;
+  const raw = localStorage.getItem(key);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch(e) { return null; }
+}
+
+async function loadCityByCoords(lat, lon, role="primary") {
+  try {
+    setStatus("Loading by location...");
+    const current = await fetchCurrentByCoords(lat, lon);
+    const forecast = await fetchForecast(current.name);
+    let aqi = null; try { aqi = await fetchAQI(lat, lon); } catch(e){ aqi=null; }
+    let onecall = null; try { onecall = await fetchOneCall(lat, lon); } catch(e){ onecall=null; }
+
+    const payload = { current, forecast, aqi, onecall };
+    const cacheKey = `weather_cache_${current.name.toLowerCase()}`;
+    localStorage.setItem(cacheKey, JSON.stringify({...payload, ts: Date.now()}));
+    renderResults(payload, role);
+    setStatus("Loaded ✓", "text-green-600");
+    return payload;
+  } catch (err) {
+    setStatus("Error: " + err.message, "text-red-600");
+    throw err;
+  }
+}
+
+function renderResults(payload, role="primary") {
+  // role: primary or secondary
+  if (role === "primary") {
+    lastPrimary = payload;
+  } else {
+    lastSecondary = payload;
+  }
+
+  // if compare mode, show two columns. Otherwise show primary only
+  cardsContainer.innerHTML = ""; // clear and re-add
+  if (compareToggle.checked && lastPrimary) {
+    // show primary
+    const c1 = createWeatherCard(lastPrimary, "primary");
+    cardsContainer.appendChild(c1);
+    // show secondary if exists otherwise placeholder
+    if (lastSecondary) {
+      const c2 = createWeatherCard(lastSecondary, "secondary");
+      cardsContainer.appendChild(c2);
+    } else {
+      // placeholder
+      const ph = document.createElement("div");
+      ph.className = "bg-white dark:bg-gray-800 rounded-xl shadow p-4 flex items-center justify-center text-sm text-gray-500";
+      ph.textContent = "Enter second city to compare";
+      cardsContainer.appendChild(ph);
+    }
+    showComparisonSummary(lastPrimary, lastSecondary);
+  } else {
+    // single view (primary)
+    if (lastPrimary) {
+      const c1 = createWeatherCard(lastPrimary, "primary");
+      cardsContainer.appendChild(c1);
+    }
+    comparisonSummary.classList.add("hidden");
+  }
+
+  // update AQI text and alerts for primary
+  if (lastPrimary) {
+    renderAQIAndAlerts(lastPrimary);
+    renderChartFromForecast(lastPrimary.forecast);
+    renderForecastList(lastPrimary.forecast);
+  } else {
+    aqiText.textContent = "";
+    alertsBox.textContent = "";
+    if (chartInstance) chartInstance.destroy();
+  }
+
+  // apply difference highlighting in UI (optional)
+  highlightDifferences();
+}
+
+function highlightDifferences() {
+  // compare numbers and add simple color indicators on the cards
+  if (!lastPrimary || !lastSecondary) return;
+  // compare temperature
+  const pTemp = lastPrimary.current.main.temp;
+  const sTemp = lastSecondary.current.main.temp;
+  const primaryCard = document.querySelector('[id^="wind-primary"]')?.closest('.weather-card');
+  // we'll simply update comparisonSummary which already contains text differences
+}
+
+/* ------------------------
+   AQI & Alerts
+   ------------------------ */
+function renderAQIAndAlerts(payload) {
+  const { aqi, onecall } = payload;
+  // AQI
+  if (aqi && aqi.list && aqi.list[0]) {
+    const idx = aqi.list[0].main.aqi; // 1..5
+    const labels = ["Good","Fair","Moderate","Poor","Very Poor"];
+    aqiText.textContent = `AQI: ${idx} — ${labels[idx-1] || "Unknown"}`;
+    const aqiDom = document.getElementById(`aqi-primary`);
+    if (aqiDom) aqiDom.textContent = `AQI: ${idx} (${labels[idx-1] || ""})`;
+  } else {
+    aqiText.textContent = "AQI: not available";
+  }
+
+  // Alerts via onecall
+  alertsBox.innerHTML = "";
+  if (onecall && onecall.alerts && onecall.alerts.length) {
+    onecall.alerts.forEach(alert => {
+      const div = document.createElement("div");
+      div.className = "mb-2 p-2 border-l-4 border-red-500 bg-red-50 dark:bg-red-900/30 rounded";
+      div.innerHTML = `<strong>${alert.event}</strong> — ${alert.description || ''}`;
+      alertsBox.appendChild(div);
+    });
+  } else {
+    // demo alert logic (heat/rain warnings)
+    const h = payload.current.main.temp;
+    const hum = payload.current.main.humidity;
+    if ((units === 'metric' && h >= 40) || (units === 'imperial' && h >= 104)) {
+      alertsBox.innerHTML = `<div class="p-2 text-yellow-700 bg-yellow-50 rounded">⚠️ Heat advisory</div>`;
+    } else if (hum > 85) {
+      alertsBox.innerHTML = `<div class="p-2 text-blue-700 bg-blue-50 rounded">⚠️ High humidity — possible rain</div>`;
+    } else {
+      alertsBox.innerHTML = `<div class="text-sm text-gray-500">No active alerts</div>`;
+    }
+  }
+}
+
+/* ------------------------
+   Input handlers & events
+   ------------------------ */
+searchBtn.addEventListener("click", async () => {
+  const c1 = primaryInput.value.trim();
+  const c2 = secondaryInput.value.trim();
+  if (!c1) { setStatus("Enter primary city"); return; }
+  try {
+    const p = await loadCityByName(c1, "primary");
+    if (compareToggle.checked && c2) {
+      const s = await loadCityByName(c2, "secondary");
+    }
+  } catch(e) {
+    console.error(e);
+  }
+});
+
+useLocationBtn.addEventListener("click", () => {
+  if (!navigator.geolocation) {
+    setStatus("Geolocation not supported", "text-red-600");
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const lat = pos.coords.latitude;
+    const lon = pos.coords.longitude;
+    // load both as primary (and optionally compare with secondary if set)
+    try {
+      await loadCityByCoords(lat, lon, "primary");
+      if (compareToggle.checked && secondaryInput.value.trim()) {
+        await loadCityByName(secondaryInput.value.trim(), "secondary");
+      }
+    } catch(e) { console.error(e); }
+  }, (err) => {
+    setStatus("Location permission denied", "text-red-600");
+  });
+});
+
+unitToggle.addEventListener("click", () => {
+  if (units === "metric") {
+    units = "imperial"; unitSymbol = "°F"; unitToggle.textContent = "°F";
+  } else {
+    units = "metric"; unitSymbol = "°C"; unitToggle.textContent = "°C";
+  }
+  // re-fetch last displayed cities to reflect new units
+  if (lastPrimary && lastPrimary.current && lastPrimary.current.name) {
+    loadCityByName(lastPrimary.current.name, "primary");
+  }
+  if (compareToggle.checked && lastSecondary && lastSecondary.current && lastSecondary.current.name) {
+    loadCityByName(lastSecondary.current.name, "secondary");
+  }
+});
+
+saveFavBtn.addEventListener('click', () => {
+  // save primary city to favorites
+  const city = primaryInput.value.trim() || (lastPrimary && lastPrimary.current && lastPrimary.current.name);
+  if (city) addFavorite(city);
+  else setStatus("No city to save");
+});
+
+favoritesSelect.addEventListener('change', () => {
+  const v = favoritesSelect.value;
+  if (!v) return;
+  primaryInput.value = v;
+  loadCityByName(v, "primary");
+});
+
+/* Share button: use Web Share API or copy link */
+shareBtn.addEventListener("click", async () => {
+  const city = lastPrimary && lastPrimary.current ? lastPrimary.current.name : (primaryInput.value || "");
+  const text = city ? `Check weather for ${city}` : 'Check this weather dashboard';
+  const url = window.location.href + (city ? `?city=${encodeURIComponent(city)}` : "");
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Weather', text, url }); setStatus("Shared"); }
+    catch(e) { setStatus("Share canceled"); }
+  } else {
+    // copy to clipboard fallback
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus("Link copied to clipboard");
+    } catch(e) {
+      alert("Copy this link: " + url);
+    }
+  }
+});
+
+/* Dark mode toggle (persist) */
+darkToggle.addEventListener("click", () => {
+  const isDark = document.documentElement.classList.toggle("dark");
+  darkIcon.classList.toggle("fa-sun", isDark);
+  darkIcon.classList.toggle("fa-moon", !isDark);
+  localStorage.setItem("dark_mode", isDark ? "1" : "0");
+});
+
+/* initial dark state from storage */
+if (localStorage.getItem("dark_mode") === "1") {
+  document.documentElement.classList.add("dark");
+  darkIcon.classList.remove("fa-moon");
+  darkIcon.classList.add("fa-sun");
+}
+
+/* use cached lastWeather param if url has city param */
+(function initFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const cityParam = params.get("city");
+  loadFavorites();
+  // load last cached if present
+  const lastCacheKey = Object.keys(localStorage).filter(k => k.startsWith("weather_cache_")).pop();
+  if (cityParam) {
+    primaryInput.value = cityParam;
+    loadCityByName(cityParam, "primary");
+  } else if (lastCacheKey) {
+    try {
+      const cached = JSON.parse(localStorage.getItem(lastCacheKey));
+      if (cached && cached.current) {
+        primaryInput.value = cached.current.name;
+        renderResults(cached, "primary");
+      }
+    } catch(e) {}
+  }
+})();
+
+/* Allow hitting Enter to search */
+primaryInput.addEventListener("keypress", (e) => { if (e.key === "Enter") searchBtn.click(); });
+secondaryInput.addEventListener("keypress", (e) => { if (e.key === "Enter") searchBtn.click(); });
+
+/* Click handler for refresh buttons inside cards (event delegation) */
+cardsContainer.addEventListener("click", (e) => {
+  const btn = e.target.closest('button[data-action="refresh"]');
+  if (!btn) return;
+  const city = btn.dataset.city;
+  if (!city) return;
+  // refresh that city
+  loadCityByName(city, compareToggle.checked && lastSecondary && lastSecondary.current && lastSecondary.current.name === city ? "secondary" : "primary");
+});
+</script>
+
+</body>
+</html>
+
+
+
+
+
